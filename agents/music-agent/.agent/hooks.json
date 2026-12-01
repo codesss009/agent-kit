@@ -1,0 +1,16 @@
+{
+  "music-agent-osascript-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 hooks/guard_osascript.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

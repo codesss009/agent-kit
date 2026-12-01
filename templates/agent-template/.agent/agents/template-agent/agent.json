@@ -1,0 +1,16 @@
+{
+  "name": "template-agent",
+  "displayName": "Template Agent",
+  "description": "Starter custom agent template.",
+  "hidden": false,
+  "customAgentSpec": {
+    "customAgent": {
+      "systemPromptSections": [
+        {
+          "title": "Identity & Workflow",
+          "content": "Follow the instructions in AGENTS.md."
+        }
+      ]
+    }
+  }
+}

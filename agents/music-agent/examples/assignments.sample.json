@@ -1,0 +1,34 @@
+[
+  {
+    "track_id": "SAMPLE0000000001",
+    "name": "Wechselspannung",
+    "artist": "Klangkuenstler",
+    "subgenre": "Hard Techno",
+    "confidence": "high",
+    "sources": [
+      "https://www.discogs.com/"
+    ]
+  },
+  {
+    "track_id": "SAMPLE0000000002",
+    "name": "Stick Season",
+    "artist": "Noah Kahan",
+    "subgenre": "Indie Folk",
+    "confidence": "high",
+    "sources": [
+      "https://www.allmusic.com/",
+      "https://www.discogs.com/"
+    ]
+  },
+  {
+    "track_id": "SAMPLE0000000003",
+    "name": "Innerbloom",
+    "artist": "RÜFÜS DU SOL",
+    "subgenre": "Progressive House",
+    "confidence": "medium",
+    "sources": [
+      "https://www.discogs.com/",
+      "https://en.wikipedia.org/"
+    ]
+  }
+]

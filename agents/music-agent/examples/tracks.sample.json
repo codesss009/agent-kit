@@ -1,0 +1,29 @@
+[
+  {
+    "track_id": "SAMPLE0000000001",
+    "name": "Wechselspannung",
+    "artist": "Klangkuenstler",
+    "album": "Wechselspannung - Single",
+    "genre": "Electronic",
+    "grouping": "",
+    "favorited": true
+  },
+  {
+    "track_id": "SAMPLE0000000002",
+    "name": "Stick Season",
+    "artist": "Noah Kahan",
+    "album": "Stick Season",
+    "genre": "Alternative",
+    "grouping": "",
+    "favorited": true
+  },
+  {
+    "track_id": "SAMPLE0000000003",
+    "name": "Innerbloom",
+    "artist": "RÜFÜS DU SOL",
+    "album": "Bloom",
+    "genre": "Dance",
+    "grouping": "",
+    "favorited": true
+  }
+]

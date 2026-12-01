@@ -1,0 +1,20 @@
+# Personal / runtime agent state (generated locally)
+tracks.json
+assignments.json
+cache.db
+backup_grouping.json
+apply_log.json
+.tmp_*.json
+
+# Editor & OS artifacts
+*.swp
+*.swo
+.DS_Store
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/

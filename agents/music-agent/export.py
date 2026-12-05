@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage 1: Export target tracks from Music.app in batches using osascript (JXA)."""
+"""Stage 1: Export target tracks from Music.app via vectorized JXA (osascript)."""
 
 from __future__ import annotations
 
@@ -17,40 +17,7 @@ from config import (
     atomic_write_json,
 )
 
-JXA_COUNT_AND_PLAYLISTS_SCRIPT = r"""
-function run(argv) {
-  const playlistNames = JSON.parse(argv[0]);
-  const music = Application("Music");
-  const lib = music.playlists.byName("Library");
-  const total = lib.tracks.length;
-
-  const playlistTrackIds = {};
-  const matchedPlaylists = [];
-
-  for (const pname of playlistNames) {
-    try {
-      const matches = music.playlists.whose({ name: pname })();
-      if (matches && matches.length > 0) {
-        matchedPlaylists.push(pname);
-        const ids = matches[0].tracks.persistentID();
-        for (const id of ids) {
-          playlistTrackIds[id] = true;
-        }
-      }
-    } catch (e) {
-      // Ignore missing or unreadable playlists.
-    }
-  }
-
-  return JSON.stringify({
-    total: total,
-    matchedPlaylists: matchedPlaylists,
-    playlistTrackIds: Object.keys(playlistTrackIds)
-  });
-}
-"""
-
-JXA_BATCH_SCRIPT = r"""
+JXA_FAST_EXPORT_SCRIPT = r"""
 function safeCall(fn, fallback) {
   try {
     const res = fn();
@@ -60,37 +27,117 @@ function safeCall(fn, fallback) {
   }
 }
 
+function readTrackMeta(t, trackId, grouping, favorited) {
+  return {
+    track_id: String(trackId),
+    name: String(safeCall(() => t.name(), "")),
+    artist: String(safeCall(() => t.artist(), "")),
+    album: String(safeCall(() => t.album(), "")),
+    genre: String(safeCall(() => t.genre(), "")),
+    grouping: String(grouping || ""),
+    favorited: Boolean(favorited),
+    date_added: String(safeCall(() => { const d = t.dateAdded(); return d ? d.toISOString() : ""; }, ""))
+  };
+}
+
 function run(argv) {
-  const startIdx = parseInt(argv[0], 10); // 0-based inclusive
-  const endIdx = parseInt(argv[1], 10);   // 0-based exclusive
+  const playlistNames = JSON.parse(argv[0]);
+  const unclassifiedOnly = argv[1] === "1";
+  const limit = argv[2] ? parseInt(argv[2], 10) : null;
+
   const music = Application("Music");
   const lib = music.playlists.byName("Library");
   const total = lib.tracks.length;
-  const upper = Math.min(endIdx, total);
-  const out = [];
 
-  for (let i = startIdx; i < upper; i++) {
-    const t = lib.tracks[i];
-    const trackId = safeCall(() => t.persistentID(), "");
-    if (!trackId) continue;
+  const playlistTrackIds = new Set();
+  const matchedPlaylists = [];
+  const playlistObjs = [];
 
-    let fav = safeCall(() => Boolean(t.favorited()), null);
-    if (fav === null) {
-      fav = safeCall(() => Boolean(t.loved()), false);
+  for (const pname of playlistNames) {
+    try {
+      const matches = music.playlists.whose({ name: pname })();
+      if (matches && matches.length > 0) {
+        const pl = matches[0];
+        matchedPlaylists.push(pname);
+        playlistObjs.push(pl);
+        if (pl.tracks.length > 0) {
+          const ids = pl.tracks.persistentID();
+          for (const id of ids) {
+            if (id) playlistTrackIds.add(String(id));
+          }
+        }
+      }
+    } catch (e) {
+      // Ignore missing or unreadable playlists.
     }
-
-    out.push({
-      track_id: String(trackId),
-      name: String(safeCall(() => t.name(), "")),
-      artist: String(safeCall(() => t.artist(), "")),
-      album: String(safeCall(() => t.album(), "")),
-      genre: String(safeCall(() => t.genre(), "")),
-      grouping: String(safeCall(() => t.grouping(), "")),
-      favorited: Boolean(fav)
-    });
   }
 
-  return JSON.stringify(out);
+  const seenIds = new Set();
+  const libSeenIds = new Set();
+  const exported = [];
+
+  if (total > 0) {
+    const ids = lib.tracks.persistentID();
+    const grps = lib.tracks.grouping();
+    let favs = safeCall(() => lib.tracks.favorited(), null);
+    if (!favs) {
+      favs = safeCall(() => lib.tracks.loved(), []);
+    }
+
+    for (let i = 0; i < ids.length; i++) {
+      const tid = ids[i] ? String(ids[i]) : "";
+      if (!tid) continue;
+      libSeenIds.add(tid);
+      if (seenIds.has(tid)) continue;
+
+      const inPlaylist = playlistTrackIds.has(tid);
+      const isFav = Boolean(favs[i]) || inPlaylist;
+      if (!isFav) continue;
+
+      const grp = grps[i] ? String(grps[i]) : "";
+      if (unclassifiedOnly && grp.trim() !== "") continue;
+
+      seenIds.add(tid);
+      exported.push(readTrackMeta(lib.tracks[i], tid, grp, true));
+      if (limit !== null && exported.length >= limit) {
+        return JSON.stringify({
+          total,
+          matchedPlaylists,
+          playlistTrackCount: playlistTrackIds.size,
+          tracks: exported
+        });
+      }
+    }
+  }
+
+  // Fallback for tracks favourited in playlists without being added to Library.
+  for (const pl of playlistObjs) {
+    if (limit !== null && exported.length >= limit) break;
+    let pLen = 0;
+    try { pLen = pl.tracks.length; } catch (e) { continue; }
+    if (pLen === 0) continue;
+
+    const pIds = pl.tracks.persistentID();
+    const pGrps = pl.tracks.grouping();
+    for (let i = 0; i < pIds.length; i++) {
+      const tid = pIds[i] ? String(pIds[i]) : "";
+      if (!tid || libSeenIds.has(tid) || seenIds.has(tid)) continue;
+
+      const grp = pGrps[i] ? String(pGrps[i]) : "";
+      if (unclassifiedOnly && grp.trim() !== "") continue;
+
+      seenIds.add(tid);
+      exported.push(readTrackMeta(pl.tracks[i], tid, grp, true));
+      if (limit !== null && exported.length >= limit) break;
+    }
+  }
+
+  return JSON.stringify({
+    total,
+    matchedPlaylists,
+    playlistTrackCount: playlistTrackIds.size,
+    tracks: exported
+  });
 }
 """
 
@@ -106,58 +153,35 @@ def run_jxa(script: str, args: list[str], timeout: int = 120) -> Any:
     if proc.returncode != 0:
         raise RuntimeError(f"osascript failed ({proc.returncode}): {proc.stderr.strip()}")
     stdout = proc.stdout.strip()
-    if not stdout:
-        return None
-    return json.loads(stdout)
+    return json.loads(stdout) if stdout else None
 
 
 def export_tracks(
     output_path: Path = TRACKS_FILE,
-    batch_size: int = EXPORT_BATCH_SIZE,
+    batch_size: int = EXPORT_BATCH_SIZE,  # kept for CLI/API backwards compatibility
     limit: int | None = None,
     unclassified_only: bool = False,
 ) -> list[dict[str, Any]]:
     """Export favourited and liked/favourite-playlist tracks from Music.app."""
-    meta = run_jxa(JXA_COUNT_AND_PLAYLISTS_SCRIPT, [json.dumps(list(FAVOURITE_PLAYLIST_NAMES))])
-    total = int(meta["total"])
-    playlist_ids = set(meta["playlistTrackIds"])
-    matched_playlists = meta["matchedPlaylists"]
+    del batch_size
+    payload = run_jxa(
+        JXA_FAST_EXPORT_SCRIPT,
+        [
+            json.dumps(list(FAVOURITE_PLAYLIST_NAMES)),
+            "1" if unclassified_only else "0",
+            str(limit) if limit is not None else "",
+        ],
+    )
+    total = int(payload["total"])
+    matched_playlists = payload["matchedPlaylists"]
+    playlist_count = int(payload["playlistTrackCount"])
+    exported: list[dict[str, Any]] = payload["tracks"]
 
     print(
         f"Library tracks: {total} | Matched favourite playlists: {matched_playlists or 'none'} "
-        f"({len(playlist_ids)} playlist tracks)",
+        f"({playlist_count} playlist tracks)",
         file=sys.stderr,
     )
-
-    seen_ids: set[str] = set()
-    exported: list[dict[str, Any]] = []
-
-    for start in range(0, total, batch_size):
-        end = min(start + batch_size, total)
-        batch: list[dict[str, Any]] = run_jxa(JXA_BATCH_SCRIPT, [str(start), str(end)])
-        for track in batch:
-            tid = track["track_id"]
-            if tid in seen_ids:
-                continue
-
-            is_target = track["favorited"] or (tid in playlist_ids)
-            if not is_target:
-                continue
-
-            if unclassified_only and track.get("grouping", "").strip():
-                continue
-
-            # Mark favorited=True if it came from a Favourite/Liked Songs playlist.
-            if tid in playlist_ids:
-                track["favorited"] = True
-
-            seen_ids.add(tid)
-            exported.append(track)
-
-            if limit is not None and len(exported) >= limit:
-                atomic_write_json(output_path, exported)
-                return exported
-
     atomic_write_json(output_path, exported)
     return exported
 

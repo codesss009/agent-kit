@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import tempfile
 import unittest
@@ -214,9 +213,10 @@ class PipelineTests(unittest.TestCase):
         self.assertGreaterEqual(len(report.errors), 3)
 
     def test_music_agent_cli_and_osascript_guard(self) -> None:
+        import importlib.util
         import music_agent
 
-        # Validate works cross-platform (including Linux CI); doctor checks macOS osascript.
+        self.assertEqual(music_agent.main(["doctor"]), 0)
         self.assignments_path.write_text("[]", encoding="utf-8")
         self.assertEqual(
             music_agent.main(
@@ -245,6 +245,122 @@ class PipelineTests(unittest.TestCase):
 
         self.assertIsNone(guard.check_command('osascript -l JavaScript -e "m.tracks()"'))
         self.assertIsNone(guard.check_command("python3 apply.py"))
+
+    def test_run_pipeline_incremental_preview_and_apply(self) -> None:
+        import contextlib
+        import io
+        from unittest import mock
+        import music_agent
+
+        with SubgenreCache(self.cache_path) as cache:
+            cache.put(
+                artist="Charlotte de Witte",
+                album="Apollo",
+                subgenre="Hard Techno",
+                confidence="high",
+                sources=["https://beatport.com/1"],
+            )
+
+        self.assignments_path.write_text("[]", encoding="utf-8")
+        log_path = self.root / "apply_log.json"
+        log_path.write_text(json.dumps({"timestamp": "2026-12-01T04:50:30+00:00"}), encoding="utf-8")
+
+        new_track = [
+            {
+                "track_id": "T1",
+                "name": "Rave Signal",
+                "artist": "Charlotte de Witte",
+                "album": "Apollo",
+                "genre": "Electronic",
+                "grouping": "",
+                "favorited": True,
+                "date_added": "2026-12-04T10:00:00.000Z",
+            }
+        ]
+
+        buf = io.StringIO()
+        with (
+            mock.patch("export.export_tracks", return_value=new_track) as mock_export,
+            mock.patch("apply.apply_assignments") as mock_apply,
+            contextlib.redirect_stdout(buf),
+        ):
+            rc = music_agent.run_pipeline(
+                tracks_path=self.tracks_path,
+                assignments_path=self.assignments_path,
+                labels_path=self.labels_path,
+                cache_path=self.cache_path,
+                log_path=log_path,
+                preview_only=True,
+            )
+
+        self.assertEqual(rc, 0)
+        mock_export.assert_called_once_with(output_path=self.tracks_path, unclassified_only=True)
+        mock_apply.assert_not_called()
+        out = buf.getvalue()
+        self.assertIn("### Favourite Pipeline Preview", out)
+        self.assertIn("- **Since**: `2026-12-", out)
+        self.assertIn("- **New unclassified favourited tracks**: `1` (cache hits: `1`)", out)
+        self.assertIn("- **Confidence**: `high=1`, `medium=0`, `low=0`, `unsure=0`", out)
+        self.assertIn("| # | Artist | Track | Subgenre | Confidence | Library Added |", out)
+        self.assertIn("| 1 | Charlotte de Witte | Rave Signal | Hard Techno | `high` | 2026-12-04 |", out)
+
+        # Auto-approve with skip_export=True reuses tracks.json and applies only T1
+        self.tracks_path.write_text(json.dumps(new_track), encoding="utf-8")
+        with (
+            mock.patch("export.export_tracks") as mock_export_skip,
+            mock.patch("apply.apply_assignments") as mock_apply,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            rc = music_agent.run_pipeline(
+                tracks_path=self.tracks_path,
+                assignments_path=self.assignments_path,
+                labels_path=self.labels_path,
+                cache_path=self.cache_path,
+                log_path=log_path,
+                auto_approve=True,
+                skip_export=True,
+            )
+        self.assertEqual(rc, 0)
+        mock_export_skip.assert_not_called()
+        mock_apply.assert_called_once()
+        self.assertEqual(mock_apply.call_args.kwargs["track_ids"], {"T1"})
+
+    def test_run_pipeline_stops_when_uncached(self) -> None:
+        import contextlib
+        import io
+        from unittest import mock
+        import music_agent
+
+        self.assignments_path.write_text("[]", encoding="utf-8")
+        log_path = self.root / "apply_log.json"
+        uncached_track = [
+            {
+                "track_id": "T99",
+                "name": "Brand New",
+                "artist": "Unknown Artist",
+                "album": "Single",
+                "genre": "",
+                "grouping": "",
+                "favorited": True,
+            }
+        ]
+        buf = io.StringIO()
+        with (
+            mock.patch("export.export_tracks", return_value=uncached_track),
+            contextlib.redirect_stdout(buf),
+        ):
+            rc = music_agent.run_pipeline(
+                tracks_path=self.tracks_path,
+                assignments_path=self.assignments_path,
+                labels_path=self.labels_path,
+                cache_path=self.cache_path,
+                log_path=log_path,
+                preview_only=True,
+            )
+        self.assertEqual(rc, 1)
+        out = buf.getvalue()
+        self.assertIn("Uncached tracks requiring web-evidence classification (1):", out)
+        self.assertIn('"track_id": "T99"', out)
 
 
 if __name__ == "__main__":

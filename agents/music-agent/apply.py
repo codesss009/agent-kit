@@ -18,6 +18,7 @@ from config import (
     ASSIGNMENTS_FILE,
     BACKUP_GROUPING_FILE,
     DEFAULT_PLAYLIST_FOLDER,
+    FAVOURITE_PLAYLIST_NAMES,
     LABELS_FILE,
     TRACKS_FILE,
     UNSURE_LABEL,
@@ -36,18 +37,32 @@ function safeCall(fn, fallback) {
   }
 }
 
+function findTrack(music, tid, favPlaylists) {
+  const matches = safeCall(() => music.tracks.whose({ persistentID: tid })(), []);
+  if (matches && matches.length > 0) return matches[0];
+  for (const pname of favPlaylists) {
+    try {
+      const pls = music.playlists.whose({ name: pname })();
+      if (!pls || pls.length === 0) continue;
+      const pMatches = safeCall(() => pls[0].tracks.whose({ persistentID: tid })(), []);
+      if (pMatches && pMatches.length > 0) return pMatches[0];
+    } catch (e) {}
+  }
+  return null;
+}
+
 function run(argv) {
   const trackIds = JSON.parse(argv[0]);
+  const favPlaylists = JSON.parse(argv[1] || "[]");
   const music = Application("Music");
   const out = [];
 
   for (const tid of trackIds) {
-    const matches = safeCall(() => music.tracks.whose({ persistentID: tid })(), []);
-    if (!matches || matches.length === 0) {
+    const t = findTrack(music, tid, favPlaylists);
+    if (!t) {
       out.push({ track_id: tid, found: false, grouping: "" });
       continue;
     }
-    const t = matches[0];
     out.push({
       track_id: tid,
       found: true,
@@ -69,20 +84,34 @@ function safeCall(fn, fallback) {
   }
 }
 
+function findTrack(music, tid, favPlaylists) {
+  const matches = safeCall(() => music.tracks.whose({ persistentID: tid })(), []);
+  if (matches && matches.length > 0) return matches[0];
+  for (const pname of favPlaylists) {
+    try {
+      const pls = music.playlists.whose({ name: pname })();
+      if (!pls || pls.length === 0) continue;
+      const pMatches = safeCall(() => pls[0].tracks.whose({ persistentID: tid })(), []);
+      if (pMatches && pMatches.length > 0) return pMatches[0];
+    } catch (e) {}
+  }
+  return null;
+}
+
 function run(argv) {
   const subgenre = argv[0];
   const trackIds = JSON.parse(argv[1]);
+  const favPlaylists = JSON.parse(argv[2] || "[]");
   const music = Application("Music");
   const results = [];
 
   for (const tid of trackIds) {
     try {
-      const matches = music.tracks.whose({ persistentID: tid })();
-      if (!matches || matches.length === 0) {
+      const t = findTrack(music, tid, favPlaylists);
+      if (!t) {
         results.push({ track_id: tid, status: "failed", error: "Track not found in Music.app" });
         continue;
       }
-      const t = matches[0];
       const current = String(safeCall(() => t.grouping(), ""));
       if (current === subgenre) {
         results.push({ track_id: tid, status: "skipped", reason: "already_set" });
@@ -151,11 +180,26 @@ function getOrCreatePlaylist(music, playlistName, playlistDescription, folderNam
   return { playlist: created, created: true };
 }
 
+function findTrack(music, tid, favPlaylists) {
+  const matches = safeCall(() => music.tracks.whose({ persistentID: tid })(), []);
+  if (matches && matches.length > 0) return matches[0];
+  for (const pname of favPlaylists) {
+    try {
+      const pls = music.playlists.whose({ name: pname })();
+      if (!pls || pls.length === 0) continue;
+      const pMatches = safeCall(() => pls[0].tracks.whose({ persistentID: tid })(), []);
+      if (pMatches && pMatches.length > 0) return pMatches[0];
+    } catch (e) {}
+  }
+  return null;
+}
+
 function run(argv) {
   const playlistName = argv[0];
   const playlistDescription = argv[1];
   const folderName = argv[2];
   const trackIds = JSON.parse(argv[3]);
+  const favPlaylists = JSON.parse(argv[4] || "[]");
   const music = Application("Music");
 
   const { playlist, created } = getOrCreatePlaylist(
@@ -173,12 +217,12 @@ function run(argv) {
       continue;
     }
     try {
-      const matches = music.tracks.whose({ persistentID: tid })();
-      if (!matches || matches.length === 0) {
+      const t = findTrack(music, tid, favPlaylists);
+      if (!t) {
         results.push({ track_id: tid, status: "failed", error: "Track not found in Music.app" });
         continue;
       }
-      music.duplicate(matches[0], { to: playlist });
+      music.duplicate(t, { to: playlist });
       existingIds.add(tid);
       results.push({ track_id: tid, status: "success" });
     } catch (e) {
@@ -270,8 +314,9 @@ def backup_current_groupings(
 ) -> list[dict[str, Any]]:
     """Export current Grouping values for target tracks before applying edits."""
     backup_entries: list[dict[str, Any]] = []
+    fav_json = json.dumps(list(FAVOURITE_PLAYLIST_NAMES))
     for batch in chunked(track_ids, batch_size):
-        res = run_jxa(JXA_BACKUP_SCRIPT, [json.dumps(batch)])
+        res = run_jxa(JXA_BACKUP_SCRIPT, [json.dumps(batch), fav_json])
         backup_entries.extend(res)
     atomic_write_json(backup_path, backup_entries)
     return backup_entries
@@ -290,6 +335,7 @@ def apply_assignments(
     playlist_prefix: str = "",
     folder_name: str | None = DEFAULT_PLAYLIST_FOLDER,
     skip_track_check: bool = False,
+    track_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     """Validate and apply subgenre assignments to Music.app."""
     report = validate_assignments(
@@ -303,6 +349,9 @@ def apply_assignments(
 
     with assignments_path.open("r", encoding="utf-8") as fh:
         assignments: list[dict[str, Any]] = json.load(fh)
+
+    if track_ids is not None:
+        assignments = [item for item in assignments if item["track_id"] in track_ids]
 
     if dry_run:
         summary = build_dry_run_summary(
@@ -327,10 +376,11 @@ def apply_assignments(
     grouping_results: list[dict[str, Any]] = []
     playlist_results: list[dict[str, Any]] = []
 
+    fav_json = json.dumps(list(FAVOURITE_PLAYLIST_NAMES))
     for subgenre, track_ids in sorted(by_subgenre.items()):
         print(f"Applying Grouping='{subgenre}' to {len(track_ids)} tracks...")
         for batch in chunked(track_ids, batch_size):
-            res = run_jxa(JXA_APPLY_GROUPING_SCRIPT, [subgenre, json.dumps(batch)])
+            res = run_jxa(JXA_APPLY_GROUPING_SCRIPT, [subgenre, json.dumps(batch), fav_json])
             for entry in res:
                 entry["subgenre"] = subgenre
                 grouping_results.append(entry)
@@ -344,7 +394,7 @@ def apply_assignments(
             for batch in chunked(track_ids, batch_size):
                 res = run_jxa(
                     JXA_SYNC_PLAYLIST_SCRIPT,
-                    [pname, pdesc, folder_arg, json.dumps(batch)],
+                    [pname, pdesc, folder_arg, json.dumps(batch), fav_json],
                 )
                 for entry in res["results"]:
                     entry["playlist"] = pname

@@ -24,14 +24,14 @@ Music.app ──► export.py ──► tracks.json ──► agent (+web, +cach
 
 ### With Antigravity (`agy`)
 
-1. Open this agent directory in `agy`:
+1. Open the repository in `agy`:
    ```bash
-   cd agents/music-agent
+   cd music-agent
    agy
    ```
 2. Ask the agent:
    > `run the pipeline`
-3. `agy` automatically loads [AGENTS.md](AGENTS.md), registers **Music Agent** under `/agents`, exposes `/classify-music`, and enforces the `.agent/hooks.json` `osascript` safety guard.
+3. `agy` automatically loads [AGENTS.md](AGENTS.md), the `classify-music` skill, and the `.agent/hooks.json` `osascript` safety guard.
 
 ### Manual CLI Usage
 
@@ -62,12 +62,6 @@ python3 music_agent.py apply
 pip install -e .
 music-agent doctor
 ```
-
-## Sample Data Contracts
-
-See [`examples/`](examples/) for sanitized sample inputs and outputs:
-- [`examples/tracks.sample.json`](examples/tracks.sample.json) — Stage 1 export format
-- [`examples/assignments.sample.json`](examples/assignments.sample.json) — Stage 2 classified output format
 
 ## Customization
 

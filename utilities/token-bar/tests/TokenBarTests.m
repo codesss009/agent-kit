@@ -76,9 +76,12 @@ static void testAggregateOpenCodeMessages(void) {
     NSData *m1 = [@"{\"model\":{\"id\":\"deepseek-v4.1-flash-free\",\"providerID\":\"opencode\"},\"cost\":0.0,\"tokens\":{\"input\":7305,\"output\":94,\"reasoning\":76,\"cache\":{\"read\":1920,\"write\":0}}}" dataUsingEncoding:NSUTF8StringEncoding];
     NSData *m2 = [@"{\"model\":{\"id\":\"deepseek-v4.1-flash-free\",\"providerID\":\"opencode\"},\"cost\":0.02,\"tokens\":{\"input\":1000,\"output\":200,\"reasoning\":50,\"cache\":{\"read\":500,\"write\":0}}}" dataUsingEncoding:NSUTF8StringEncoding];
 
-    NSArray<ModelTokenUsage *> *res = [OpenCodeCollector aggregateMessages:@[m1, m2]];
-    assert(res.count == 1);
-    assert([res[0].modelId isEqualToString:@"opencode/deepseek-v4.1-flash-free"]);
+    NSData *m3 = [@"{\"model\":{\"id\":\"claude-sonnet-4\",\"providerID\":\"anthropic\"},\"cost\":0.05,\"tokens\":{\"input\":500,\"output\":100,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}" dataUsingEncoding:NSUTF8StringEncoding];
+
+    NSArray<ModelTokenUsage *> *res = [OpenCodeCollector aggregateMessages:@[m1, m2, m3]];
+    assert(res.count == 2);
+    assert([res[0].modelId isEqualToString:@"deepseek-v4.1-flash-free"]);
+    assert([res[1].modelId isEqualToString:@"anthropic/claude-sonnet-4"]);
     assert(res[0].inputTokens == 8305);
     assert(res[0].cacheReadTokens == 2420);
     assert(res[0].outputTokens == 294);

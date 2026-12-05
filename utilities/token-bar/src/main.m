@@ -25,10 +25,12 @@
 
     self.statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
     if (self.statusItem.button) {
-        self.statusItem.button.image = [NSImage imageWithSystemSymbolName:@"gauge.with.dots.needle.67percent"
-                                                 accessibilityDescription:@"TokenBar"];
+        NSImage *icon = [NSImage imageWithSystemSymbolName:@"gauge.with.dots.needle.67percent"
+                                  accessibilityDescription:@"TokenBar"];
+        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:11.5
+                                                                                          weight:NSFontWeightMedium];
+        self.statusItem.button.image = [icon imageWithSymbolConfiguration:cfg];
         self.statusItem.button.imagePosition = NSImageLeading;
-        self.statusItem.button.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];
         self.statusItem.button.target = self;
         self.statusItem.button.action = @selector(togglePopover:);
     }
@@ -140,7 +142,23 @@
     }
 
     if (self.statusItem.button) {
-        self.statusItem.button.title = [NSString stringWithFormat:@" %@", title];
+        NSFont *mono = [NSFont monospacedSystemFontOfSize:11.0 weight:NSFontWeightMedium];
+        NSDictionary *baseAttrs = @{
+            NSFontAttributeName: mono,
+            NSKernAttributeName: @(-0.3),
+            NSBaselineOffsetAttributeName: @(0.5),
+        };
+        NSMutableAttributedString *attr = [[NSMutableAttributedString alloc] initWithString:@" " attributes:baseAttrs];
+        if (self.labelStyle == MenuBarLabelStyleQuotaAndTokens && fiveHourStr) {
+            [attr appendAttributedString:[[NSAttributedString alloc] initWithString:fiveHourStr attributes:baseAttrs]];
+            NSMutableDictionary *sepAttrs = [baseAttrs mutableCopy];
+            sepAttrs[NSForegroundColorAttributeName] = [NSColor.labelColor colorWithAlphaComponent:0.45];
+            [attr appendAttributedString:[[NSAttributedString alloc] initWithString:@" · " attributes:sepAttrs]];
+            [attr appendAttributedString:[[NSAttributedString alloc] initWithString:total attributes:baseAttrs]];
+        } else {
+            [attr appendAttributedString:[[NSAttributedString alloc] initWithString:title attributes:baseAttrs]];
+        }
+        self.statusItem.button.attributedTitle = attr;
     }
 
     [self.popoverVC updateWithSnapshot:self.snapshot

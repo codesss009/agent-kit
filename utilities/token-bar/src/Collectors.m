@@ -487,7 +487,9 @@ static BOOL datesEqualOrBothNil(NSDate * _Nullable a, NSDate * _Nullable b) {
         NSDictionary *modelDict = [json[@"model"] isKindOfClass:[NSDictionary class]] ? json[@"model"] : nil;
         NSString *modelId = [modelDict[@"id"] isKindOfClass:[NSString class]] ? modelDict[@"id"] : @"unknown";
         NSString *providerId = [modelDict[@"providerID"] isKindOfClass:[NSString class]] ? modelDict[@"providerID"] : nil;
-        NSString *fullModel = (providerId.length > 0) ? [NSString stringWithFormat:@"%@/%@", providerId, modelId] : modelId;
+        NSString *fullModel = (providerId.length > 0 && ![providerId isEqualToString:@"opencode"])
+            ? [NSString stringWithFormat:@"%@/%@", providerId, modelId]
+            : modelId;
 
         NSDictionary *tokens = [json[@"tokens"] isKindOfClass:[NSDictionary class]] ? json[@"tokens"] : nil;
         NSDictionary *cache = [tokens[@"cache"] isKindOfClass:[NSDictionary class]] ? tokens[@"cache"] : nil;

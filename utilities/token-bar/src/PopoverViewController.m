@@ -9,17 +9,46 @@
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
     NSRect bounds = self.bounds;
-    NSBezierPath *bg = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:3 yRadius:3];
-    [[NSColor quaternaryLabelColor] setFill];
+    CGFloat radius = bounds.size.height / 2.0;
+    NSBezierPath *bg = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:radius yRadius:radius];
+    [[NSColor.labelColor colorWithAlphaComponent:0.08] setFill];
     [bg fill];
 
     double clamped = MAX(0.0, MIN(1.0, self.fraction));
     if (clamped > 0) {
-        NSRect fillRect = NSMakeRect(0, 0, bounds.size.width * clamped, bounds.size.height);
-        NSBezierPath *fg = [NSBezierPath bezierPathWithRoundedRect:fillRect xRadius:3 yRadius:3];
-        [(self.barColor ?: [NSColor systemGreenColor]) setFill];
+        CGFloat fillWidth = MAX(bounds.size.height, bounds.size.width * clamped);
+        NSRect fillRect = NSMakeRect(0, 0, MIN(bounds.size.width, fillWidth), bounds.size.height);
+        NSBezierPath *fg = [NSBezierPath bezierPathWithRoundedRect:fillRect xRadius:radius yRadius:radius];
+        [(self.barColor ?: NSColor.systemGreenColor) setFill];
         [fg fill];
     }
+}
+@end
+
+@interface CardContainerView : NSView
+@end
+
+@implementation CardContainerView
+- (void)drawRect:(NSRect)dirtyRect {
+    [super drawRect:dirtyRect];
+    NSRect inset = NSInsetRect(self.bounds, 0.5, 0.5);
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:inset xRadius:8.0 yRadius:8.0];
+    [[NSColor.labelColor colorWithAlphaComponent:0.045] setFill];
+    [path fill];
+    [[NSColor.labelColor colorWithAlphaComponent:0.13] setStroke];
+    path.lineWidth = 1.0;
+    [path stroke];
+}
+@end
+
+@interface HairlineSeparatorView : NSView
+@end
+
+@implementation HairlineSeparatorView
+- (void)drawRect:(NSRect)dirtyRect {
+    [super drawRect:dirtyRect];
+    [[NSColor.labelColor colorWithAlphaComponent:0.09] setFill];
+    NSRectFill(self.bounds);
 }
 @end
 
@@ -34,6 +63,7 @@
 @property (nonatomic, strong) NSStackView *contentStack;
 @property (nonatomic, strong) NSScrollView *scrollView;
 @property (nonatomic, strong) NSLayoutConstraint *scrollHeightConstraint;
+@property (nonatomic, strong) NSTextField *statusDotLabel;
 @property (nonatomic, strong) NSTextField *updatedLabel;
 @property (nonatomic, strong) NSButton *refreshButton;
 @property (nonatomic, strong) NSPopUpButton *stylePopup;
@@ -46,6 +76,14 @@
 
 @implementation PopoverViewController
 
+static const CGFloat kPopoverWidth = 356.0;
+static const CGFloat kOuterPadding = 12.0;
+static const CGFloat kContentWidth = kPopoverWidth - (kOuterPadding * 2.0);
+
+static NSFont *monoFont(CGFloat size, NSFontWeight weight) {
+    return [NSFont monospacedSystemFontOfSize:size weight:weight];
+}
+
 static NSTextField *makeLabel(NSString *text, NSFont *font, NSColor *color) {
     NSTextField *tf = [NSTextField labelWithString:text];
     tf.font = font;
@@ -54,24 +92,52 @@ static NSTextField *makeLabel(NSString *text, NSFont *font, NSColor *color) {
     return tf;
 }
 
+static NSTextField *makeTrackedLabel(NSString *text, NSFont *font, NSColor *color, CGFloat kern) {
+    NSTextField *tf = [NSTextField labelWithString:@""];
+    tf.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    tf.attributedStringValue = [[NSAttributedString alloc] initWithString:text attributes:@{
+        NSFontAttributeName: font,
+        NSForegroundColorAttributeName: color,
+        NSKernAttributeName: @(kern),
+    }];
+    return tf;
+}
+
 static NSView *makeCardBox(NSView *inner) {
-    NSView *box = [[NSView alloc] init];
-    box.wantsLayer = YES;
-    box.layer.cornerRadius = 8;
-    box.layer.backgroundColor = [NSColor.quaternaryLabelColor colorWithAlphaComponent:0.12].CGColor;
+    CardContainerView *box = [[CardContainerView alloc] init];
     inner.translatesAutoresizingMaskIntoConstraints = NO;
     [box addSubview:inner];
     [NSLayoutConstraint activateConstraints:@[
-        [inner.topAnchor constraintEqualToAnchor:box.topAnchor constant:8],
-        [inner.bottomAnchor constraintEqualToAnchor:box.bottomAnchor constant:-8],
-        [inner.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:10],
-        [inner.trailingAnchor constraintEqualToAnchor:box.trailingAnchor constant:-10],
+        [inner.topAnchor constraintEqualToAnchor:box.topAnchor constant:8.0],
+        [inner.bottomAnchor constraintEqualToAnchor:box.bottomAnchor constant:-8.0],
+        [inner.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:10.0],
+        [inner.trailingAnchor constraintEqualToAnchor:box.trailingAnchor constant:-10.0],
     ]];
     return box;
 }
 
+static NSView *makeHairline(void) {
+    HairlineSeparatorView *line = [[HairlineSeparatorView alloc] init];
+    line.translatesAutoresizingMaskIntoConstraints = NO;
+    [line.heightAnchor constraintEqualToConstant:1.0].active = YES;
+    return line;
+}
+
+static NSView *makeStatCell(NSString *labelText, NSString *valueText) {
+    NSStackView *cell = [[NSStackView alloc] init];
+    cell.orientation = NSUserInterfaceLayoutOrientationVertical;
+    cell.alignment = NSLayoutAttributeLeading;
+    cell.spacing = 1.5;
+
+    NSTextField *lbl = makeTrackedLabel(labelText, monoFont(8.0, NSFontWeightMedium), NSColor.tertiaryLabelColor, 0.5);
+    NSTextField *val = makeLabel(valueText, monoFont(10.0, NSFontWeightSemibold), NSColor.labelColor);
+    [cell addArrangedSubview:lbl];
+    [cell addArrangedSubview:val];
+    return cell;
+}
+
 - (void)loadView {
-    NSVisualEffectView *root = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, 380, 260)];
+    NSVisualEffectView *root = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, kPopoverWidth, 220)];
     root.material = NSVisualEffectMaterialPopover;
     root.state = NSVisualEffectStateActive;
     root.blendingMode = NSVisualEffectBlendingModeBehindWindow;
@@ -80,26 +146,36 @@ static NSView *makeCardBox(NSView *inner) {
     NSStackView *outer = [[NSStackView alloc] init];
     outer.orientation = NSUserInterfaceLayoutOrientationVertical;
     outer.alignment = NSLayoutAttributeLeading;
-    outer.spacing = 10;
+    outer.spacing = 7.0;
     outer.translatesAutoresizingMaskIntoConstraints = NO;
     [root addSubview:outer];
 
     [NSLayoutConstraint activateConstraints:@[
-        [outer.topAnchor constraintEqualToAnchor:root.topAnchor constant:14],
-        [outer.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-14],
-        [outer.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:14],
-        [outer.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-14],
-        [root.widthAnchor constraintEqualToConstant:380],
+        [outer.topAnchor constraintEqualToAnchor:root.topAnchor constant:10.0],
+        [outer.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-10.0],
+        [outer.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:kOuterPadding],
+        [outer.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-kOuterPadding],
+        [root.widthAnchor constraintEqualToConstant:kPopoverWidth],
     ]];
 
     // Header
     NSStackView *header = [[NSStackView alloc] init];
     header.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     header.alignment = NSLayoutAttributeCenterY;
-    header.spacing = 6;
-    NSTextField *title = makeLabel(@"TokenBar", [NSFont systemFontOfSize:14 weight:NSFontWeightSemibold], NSColor.labelColor);
-    self.updatedLabel = makeLabel(@"", [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular], NSColor.secondaryLabelColor);
-    self.refreshButton = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"arrow.clockwise" accessibilityDescription:@"Refresh"]
+    header.spacing = 5.0;
+
+    NSImage *meterIcon = [NSImage imageWithSystemSymbolName:@"gauge.with.dots.needle.67percent" accessibilityDescription:@"TokenBar"];
+    NSImageSymbolConfiguration *meterCfg = [NSImageSymbolConfiguration configurationWithPointSize:11.5 weight:NSFontWeightMedium];
+    NSImageView *iconView = [NSImageView imageViewWithImage:[meterIcon imageWithSymbolConfiguration:meterCfg]];
+    iconView.contentTintColor = NSColor.secondaryLabelColor;
+
+    NSTextField *title = makeTrackedLabel(@"TOKENBAR", monoFont(11.5, NSFontWeightSemibold), NSColor.labelColor, 0.8);
+    self.statusDotLabel = makeLabel(@"●", [NSFont systemFontOfSize:7.0], NSColor.systemGreenColor);
+    self.updatedLabel = makeLabel(@"", monoFont(9.5, NSFontWeightRegular), NSColor.tertiaryLabelColor);
+
+    NSImage *refreshIcon = [NSImage imageWithSystemSymbolName:@"arrow.clockwise" accessibilityDescription:@"Refresh"];
+    NSImageSymbolConfiguration *refreshCfg = [NSImageSymbolConfiguration configurationWithPointSize:10.5 weight:NSFontWeightMedium];
+    self.refreshButton = [NSButton buttonWithImage:[refreshIcon imageWithSymbolConfiguration:refreshCfg]
                                             target:self
                                             action:@selector(handleRefresh:)];
     self.refreshButton.bezelStyle = NSBezelStyleInline;
@@ -107,15 +183,16 @@ static NSView *makeCardBox(NSView *inner) {
 
     NSView *spacer = [[NSView alloc] init];
     [spacer setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [header addArrangedSubview:iconView];
     [header addArrangedSubview:title];
+    [header addArrangedSubview:self.statusDotLabel];
     [header addArrangedSubview:spacer];
     [header addArrangedSubview:self.updatedLabel];
     [header addArrangedSubview:self.refreshButton];
     [outer addArrangedSubview:header];
     [header.widthAnchor constraintEqualToAnchor:outer.widthAnchor].active = YES;
 
-    NSBox *topDiv = [[NSBox alloc] init];
-    topDiv.boxType = NSBoxSeparator;
+    NSView *topDiv = makeHairline();
     [outer addArrangedSubview:topDiv];
     [topDiv.widthAnchor constraintEqualToAnchor:outer.widthAnchor].active = YES;
 
@@ -126,15 +203,15 @@ static NSView *makeCardBox(NSView *inner) {
     self.contentStack = [[NSStackView alloc] init];
     self.contentStack.orientation = NSUserInterfaceLayoutOrientationVertical;
     self.contentStack.alignment = NSLayoutAttributeLeading;
-    self.contentStack.spacing = 10;
+    self.contentStack.spacing = 10.0;
     self.contentStack.translatesAutoresizingMaskIntoConstraints = NO;
     [docView addSubview:self.contentStack];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.contentStack.topAnchor constraintEqualToAnchor:docView.topAnchor],
+        [self.contentStack.topAnchor constraintEqualToAnchor:docView.topAnchor constant:1.0],
         [self.contentStack.leadingAnchor constraintEqualToAnchor:docView.leadingAnchor],
         [self.contentStack.trailingAnchor constraintEqualToAnchor:docView.trailingAnchor],
-        [self.contentStack.bottomAnchor constraintEqualToAnchor:docView.bottomAnchor],
+        [self.contentStack.bottomAnchor constraintEqualToAnchor:docView.bottomAnchor constant:-1.0],
     ]];
 
     NSScrollView *scroll = [[NSScrollView alloc] init];
@@ -145,34 +222,35 @@ static NSView *makeCardBox(NSView *inner) {
     self.scrollView = scroll;
     [outer addArrangedSubview:scroll];
 
-    self.scrollHeightConstraint = [scroll.heightAnchor constraintEqualToConstant:200];
+    self.scrollHeightConstraint = [scroll.heightAnchor constraintEqualToConstant:160];
     [NSLayoutConstraint activateConstraints:@[
         [scroll.widthAnchor constraintEqualToAnchor:outer.widthAnchor],
         self.scrollHeightConstraint,
-        [docView.widthAnchor constraintEqualToConstant:352.0],
+        [docView.widthAnchor constraintEqualToConstant:kContentWidth],
     ]];
 
-    NSBox *botDiv = [[NSBox alloc] init];
-    botDiv.boxType = NSBoxSeparator;
+    NSView *botDiv = makeHairline();
     [outer addArrangedSubview:botDiv];
     [botDiv.widthAnchor constraintEqualToAnchor:outer.widthAnchor].active = YES;
 
-    // Combined total row
+    // Footer block
+    NSStackView *footerBlock = [[NSStackView alloc] init];
+    footerBlock.orientation = NSUserInterfaceLayoutOrientationVertical;
+    footerBlock.alignment = NSLayoutAttributeLeading;
+    footerBlock.spacing = 6.0;
+
     NSStackView *totalRow = [[NSStackView alloc] init];
     totalRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    NSTextField *combTitle = makeLabel(@"Combined Today", [NSFont systemFontOfSize:11 weight:NSFontWeightMedium], NSColor.secondaryLabelColor);
-    self.combinedLabel = makeLabel(@"0 tokens", [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightSemibold], NSColor.labelColor);
+    NSTextField *combTitle = makeTrackedLabel(@"TODAY TOTAL", monoFont(9.5, NSFontWeightSemibold), NSColor.secondaryLabelColor, 0.6);
+    self.combinedLabel = makeLabel(@"0 tokens", monoFont(10.5, NSFontWeightSemibold), NSColor.labelColor);
     NSView *totSpacer = [[NSView alloc] init];
     [totSpacer setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
     [totalRow addArrangedSubview:combTitle];
     [totalRow addArrangedSubview:totSpacer];
     [totalRow addArrangedSubview:self.combinedLabel];
-    [outer addArrangedSubview:totalRow];
-    [totalRow.widthAnchor constraintEqualToAnchor:outer.widthAnchor].active = YES;
 
-    // Footer controls
-    NSStackView *footer = [[NSStackView alloc] init];
-    footer.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    NSStackView *controlsRow = [[NSStackView alloc] init];
+    controlsRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     self.stylePopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     self.stylePopup.controlSize = NSControlSizeSmall;
     [self.stylePopup addItemsWithTitles:@[@"5h % + Tokens", @"Tokens Only", @"5h % Only"]];
@@ -185,11 +263,17 @@ static NSView *makeCardBox(NSView *inner) {
 
     NSView *footSpacer = [[NSView alloc] init];
     [footSpacer setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
-    [footer addArrangedSubview:self.stylePopup];
-    [footer addArrangedSubview:footSpacer];
-    [footer addArrangedSubview:quitBtn];
-    [outer addArrangedSubview:footer];
-    [footer.widthAnchor constraintEqualToAnchor:outer.widthAnchor].active = YES;
+    [controlsRow addArrangedSubview:self.stylePopup];
+    [controlsRow addArrangedSubview:footSpacer];
+    [controlsRow addArrangedSubview:quitBtn];
+
+    [footerBlock addArrangedSubview:totalRow];
+    [footerBlock addArrangedSubview:controlsRow];
+    [totalRow.widthAnchor constraintEqualToAnchor:footerBlock.widthAnchor].active = YES;
+    [controlsRow.widthAnchor constraintEqualToAnchor:footerBlock.widthAnchor].active = YES;
+
+    [outer addArrangedSubview:footerBlock];
+    [footerBlock.widthAnchor constraintEqualToAnchor:outer.widthAnchor].active = YES;
 }
 
 - (void)viewDidLoad {
@@ -220,6 +304,7 @@ static NSView *makeCardBox(NSView *inner) {
 
     [self.stylePopup selectItemAtIndex:labelStyle];
     self.refreshButton.enabled = !isRefreshing;
+    self.statusDotLabel.textColor = isRefreshing ? NSColor.systemOrangeColor : NSColor.systemGreenColor;
 
     if (snapshot.lastLocalRefresh) {
         static NSDateFormatter *timeFmt = nil;
@@ -244,53 +329,71 @@ static NSView *makeCardBox(NSView *inner) {
 
     [self.contentStack layoutSubtreeIfNeeded];
     CGFloat contentHeight = self.contentStack.fittingSize.height;
-    self.scrollHeightConstraint.constant = MAX(60.0, MIN(contentHeight, 440.0));
+    self.scrollHeightConstraint.constant = MAX(50.0, MIN(contentHeight + 1.0, 400.0));
     [self.scrollView.documentView scrollPoint:NSZeroPoint];
     [self.view layoutSubtreeIfNeeded];
-    self.preferredContentSize = NSMakeSize(380.0, self.view.fittingSize.height);
+    self.preferredContentSize = NSMakeSize(kPopoverWidth, self.view.fittingSize.height);
+}
+
+- (NSStackView *)makeSectionContainer {
+    NSStackView *sec = [[NSStackView alloc] init];
+    sec.orientation = NSUserInterfaceLayoutOrientationVertical;
+    sec.alignment = NSLayoutAttributeLeading;
+    sec.spacing = 5.0;
+    return sec;
 }
 
 - (void)addAntigravitySection:(UsageSnapshot *)snapshot {
-    [self addSectionHeader:@"Antigravity"
-                rightTitle:[NSString stringWithFormat:@"Today: %@", [TokenFormatting compactCount:snapshot.totalAntigravityTokensToday]]];
+    NSStackView *section = [self makeSectionContainer];
+    [section addArrangedSubview:[self makeSectionHeader:@"ANTIGRAVITY"
+                                             rightTitle:[NSString stringWithFormat:@"Today %@", [TokenFormatting compactCount:snapshot.totalAntigravityTokensToday]]]];
 
     if (snapshot.antigravityError.length > 0) {
         NSTextField *err = makeLabel([NSString stringWithFormat:@"Quota error: %@", snapshot.antigravityError],
-                                     [NSFont systemFontOfSize:11],
+                                     monoFont(10.0, NSFontWeightRegular),
                                      NSColor.systemRedColor);
-        [self.contentStack addArrangedSubview:err];
+        [section addArrangedSubview:err];
     } else if (snapshot.antigravityQuotas.count == 0) {
-        NSTextField *loading = makeLabel(@"Fetching limits…", [NSFont systemFontOfSize:11], NSColor.secondaryLabelColor);
-        [self.contentStack addArrangedSubview:loading];
+        NSTextField *loading = makeLabel(@"Fetching limits…", monoFont(10.0, NSFontWeightRegular), NSColor.secondaryLabelColor);
+        [section addArrangedSubview:loading];
     } else {
         NSDate *now = [NSDate date];
         for (QuotaGroup *group in snapshot.antigravityQuotas) {
             NSStackView *groupStack = [[NSStackView alloc] init];
             groupStack.orientation = NSUserInterfaceLayoutOrientationVertical;
             groupStack.alignment = NSLayoutAttributeLeading;
-            groupStack.spacing = 8;
+            groupStack.spacing = 7.0;
 
-            for (QuotaBucket *b in group.buckets) {
+            for (NSUInteger idx = 0; idx < group.buckets.count; idx++) {
+                QuotaBucket *b = group.buckets[idx];
+                if (idx > 0) {
+                    NSView *sep = makeHairline();
+                    [groupStack addArrangedSubview:sep];
+                    [sep.widthAnchor constraintEqualToAnchor:groupStack.widthAnchor].active = YES;
+                }
+
                 NSStackView *row = [[NSStackView alloc] init];
                 row.orientation = NSUserInterfaceLayoutOrientationVertical;
                 row.alignment = NSLayoutAttributeLeading;
-                row.spacing = 4;
+                row.spacing = 4.0;
 
                 NSStackView *top = [[NSStackView alloc] init];
                 top.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-                NSString *title = [b.window isEqualToString:@"5h"] ? @"5-Hour Limit" : @"Weekly Limit";
-                NSTextField *nameLbl = makeLabel(title, [NSFont systemFontOfSize:11 weight:NSFontWeightMedium], NSColor.labelColor);
+                top.alignment = NSLayoutAttributeCenterY;
+                top.spacing = 5.0;
+                NSString *title = [b.window isEqualToString:@"5h"] ? @"5H WINDOW" : @"WEEKLY";
+                NSTextField *nameLbl = makeTrackedLabel(title, monoFont(9.5, NSFontWeightSemibold), NSColor.secondaryLabelColor, 0.6);
 
                 NSColor *tint = NSColor.systemGreenColor;
                 if (b.remainingFraction <= 0.2) tint = NSColor.systemRedColor;
                 else if (b.remainingFraction <= 0.5) tint = NSColor.systemOrangeColor;
 
-                NSTextField *pctLbl = makeLabel([NSString stringWithFormat:@"%ld%% left", (long)b.remainingPercent],
-                                                [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightSemibold],
+                NSTextField *pctLbl = makeLabel([NSString stringWithFormat:@"%ld%%", (long)b.remainingPercent],
+                                                monoFont(11.0, NSFontWeightSemibold),
                                                 tint);
-                NSTextField *resetLbl = makeLabel([NSString stringWithFormat:@"· resets %@", [TokenFormatting countdownUntil:b.resetTime from:now]],
-                                                  [NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightRegular],
-                                                  NSColor.secondaryLabelColor);
+                NSTextField *resetLbl = makeLabel([NSString stringWithFormat:@"↺ %@", [TokenFormatting countdownUntil:b.resetTime from:now]],
+                                                  monoFont(9.5, NSFontWeightRegular),
+                                                  NSColor.tertiaryLabelColor);
 
                 NSView *sp = [[NSView alloc] init];
                 [sp setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -303,7 +406,7 @@ static NSView *makeCardBox(NSView *inner) {
                 bar.fraction = b.remainingFraction;
                 bar.barColor = tint;
                 bar.translatesAutoresizingMaskIntoConstraints = NO;
-                [bar.heightAnchor constraintEqualToConstant:6].active = YES;
+                [bar.heightAnchor constraintEqualToConstant:5.5].active = YES;
 
                 [row addArrangedSubview:top];
                 [row addArrangedSubview:bar];
@@ -315,52 +418,76 @@ static NSView *makeCardBox(NSView *inner) {
             }
 
             NSView *card = makeCardBox(groupStack);
-            [self.contentStack addArrangedSubview:card];
-            [card.widthAnchor constraintEqualToAnchor:self.contentStack.widthAnchor].active = YES;
+            [section addArrangedSubview:card];
+            [card.widthAnchor constraintEqualToAnchor:section.widthAnchor].active = YES;
         }
     }
 
     NSString *agyEmpty = snapshot.lastLocalRefresh ? @"No Antigravity usage recorded today" : @"Scanning local conversations…";
     [self addModelRows:snapshot.antigravityModels
              emptyText:agyEmpty
-              showCost:NO];
+              showCost:NO
+              dotColor:NSColor.systemIndigoColor
+               toStack:section];
+
+    [self.contentStack addArrangedSubview:section];
+    [section.widthAnchor constraintEqualToAnchor:self.contentStack.widthAnchor].active = YES;
+    for (NSView *sub in section.arrangedSubviews) {
+        if ([sub isKindOfClass:[NSStackView class]]) {
+            [sub.widthAnchor constraintEqualToAnchor:section.widthAnchor].active = YES;
+        }
+    }
 }
 
 - (void)addOpenCodeSection:(UsageSnapshot *)snapshot {
-    [self addSectionHeader:@"OpenCode"
-                rightTitle:[NSString stringWithFormat:@"Today: %@", [TokenFormatting compactCount:snapshot.totalOpenCodeTokensToday]]];
+    NSStackView *section = [self makeSectionContainer];
+    [section addArrangedSubview:[self makeSectionHeader:@"OPENCODE"
+                                             rightTitle:[NSString stringWithFormat:@"Today %@", [TokenFormatting compactCount:snapshot.totalOpenCodeTokensToday]]]];
 
     if (snapshot.opencodeError.length > 0) {
         NSTextField *err = makeLabel([NSString stringWithFormat:@"DB error: %@", snapshot.opencodeError],
-                                     [NSFont systemFontOfSize:11],
+                                     monoFont(10.0, NSFontWeightRegular),
                                      NSColor.systemRedColor);
-        [self.contentStack addArrangedSubview:err];
+        [section addArrangedSubview:err];
     }
 
     NSString *ocEmpty = snapshot.lastLocalRefresh ? @"No OpenCode usage recorded today" : @"Scanning OpenCode DB…";
     [self addModelRows:snapshot.opencodeModels
              emptyText:ocEmpty
-              showCost:YES];
+              showCost:YES
+              dotColor:NSColor.systemTealColor
+               toStack:section];
+
+    [self.contentStack addArrangedSubview:section];
+    [section.widthAnchor constraintEqualToAnchor:self.contentStack.widthAnchor].active = YES;
+    for (NSView *sub in section.arrangedSubviews) {
+        if ([sub isKindOfClass:[NSStackView class]]) {
+            [sub.widthAnchor constraintEqualToAnchor:section.widthAnchor].active = YES;
+        }
+    }
 }
 
-- (void)addSectionHeader:(NSString *)title rightTitle:(NSString *)rightTitle {
+- (NSView *)makeSectionHeader:(NSString *)title rightTitle:(NSString *)rightTitle {
     NSStackView *row = [[NSStackView alloc] init];
     row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    NSTextField *left = makeLabel(title, [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold], NSColor.labelColor);
-    NSTextField *right = makeLabel(rightTitle, [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular], NSColor.secondaryLabelColor);
+    NSTextField *left = makeTrackedLabel(title, monoFont(9.5, NSFontWeightSemibold), NSColor.secondaryLabelColor, 0.8);
+    NSTextField *right = makeLabel(rightTitle, monoFont(9.5, NSFontWeightMedium), NSColor.tertiaryLabelColor);
     NSView *sp = [[NSView alloc] init];
     [sp setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
     [row addArrangedSubview:left];
     [row addArrangedSubview:sp];
     [row addArrangedSubview:right];
-    [self.contentStack addArrangedSubview:row];
-    [row.widthAnchor constraintEqualToAnchor:self.contentStack.widthAnchor].active = YES;
+    return row;
 }
 
-- (void)addModelRows:(NSArray<ModelTokenUsage *> *)models emptyText:(NSString *)emptyText showCost:(BOOL)showCost {
+- (void)addModelRows:(NSArray<ModelTokenUsage *> *)models
+           emptyText:(NSString *)emptyText
+            showCost:(BOOL)showCost
+            dotColor:(NSColor *)dotColor
+             toStack:(NSStackView *)targetStack {
     if (models.count == 0) {
-        NSTextField *empty = makeLabel(emptyText, [NSFont systemFontOfSize:11], NSColor.secondaryLabelColor);
-        [self.contentStack addArrangedSubview:empty];
+        NSTextField *empty = makeLabel(emptyText, monoFont(10.0, NSFontWeightRegular), NSColor.secondaryLabelColor);
+        [targetStack addArrangedSubview:empty];
         return;
     }
 
@@ -368,56 +495,63 @@ static NSView *makeCardBox(NSView *inner) {
         NSStackView *vstack = [[NSStackView alloc] init];
         vstack.orientation = NSUserInterfaceLayoutOrientationVertical;
         vstack.alignment = NSLayoutAttributeLeading;
-        vstack.spacing = 3;
+        vstack.spacing = 6.0;
 
+        // Top row: provider dot + model ID + optional cost + total
         NSStackView *top = [[NSStackView alloc] init];
         top.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-        NSTextField *modelLbl = makeLabel(m.modelId, [NSFont systemFontOfSize:11 weight:NSFontWeightMedium], NSColor.labelColor);
+        top.alignment = NSLayoutAttributeCenterY;
+        top.spacing = 5.0;
+
+        NSTextField *dot = makeLabel(@"●", [NSFont systemFontOfSize:7.0], dotColor);
+        NSTextField *modelLbl = makeLabel(m.modelId, monoFont(10.5, NSFontWeightSemibold), NSColor.labelColor);
         NSView *sp = [[NSView alloc] init];
         [sp setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+        [top addArrangedSubview:dot];
         [top addArrangedSubview:modelLbl];
         [top addArrangedSubview:sp];
         if (showCost) {
             NSTextField *costLbl = makeLabel([NSString stringWithFormat:@"$%.2f", m.costUSD],
-                                             [NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightRegular],
-                                             NSColor.secondaryLabelColor);
+                                             monoFont(9.5, NSFontWeightRegular),
+                                             NSColor.tertiaryLabelColor);
             [top addArrangedSubview:costLbl];
         }
         NSTextField *totLbl = makeLabel([TokenFormatting compactCount:m.totalTokens],
-                                        [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightSemibold],
+                                        monoFont(11.0, NSFontWeightSemibold),
                                         NSColor.labelColor);
         [top addArrangedSubview:totLbl];
 
-        NSStackView *sub = [[NSStackView alloc] init];
-        sub.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-        sub.spacing = 6;
+        // Bottom row: aligned micro-stat grid (IN | OUT | THINK | CACHE)
+        NSStackView *grid = [[NSStackView alloc] init];
+        grid.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+        grid.distribution = NSStackViewDistributionFillEqually;
+        grid.alignment = NSLayoutAttributeTop;
+        grid.spacing = 6.0;
+
         NSInteger hitPct = (NSInteger)llround(m.cacheHitRatio * 100.0);
-        NSString *inStr = m.cacheReadTokens > 0
-            ? [NSString stringWithFormat:@"In: %@ · Cache: %@ (%ld%% hit)",
-               [TokenFormatting compactCount:m.inputTokens],
-               [TokenFormatting compactCount:m.cacheReadTokens],
-               (long)hitPct]
-            : [NSString stringWithFormat:@"In: %@ (0%% hit)", [TokenFormatting compactCount:m.inputTokens]];
-        NSString *outStr = m.thinkingTokens > 0
-            ? [NSString stringWithFormat:@"Out: %@ (think %@)", [TokenFormatting compactCount:m.outputTokens], [TokenFormatting compactCount:m.thinkingTokens]]
-            : [NSString stringWithFormat:@"Out: %@", [TokenFormatting compactCount:m.outputTokens]];
+        NSString *cacheVal = m.cacheReadTokens > 0
+            ? [NSString stringWithFormat:@"%@ %ld%%", [TokenFormatting compactCount:m.cacheReadTokens], (long)hitPct]
+            : @"0 (0%)";
 
-        NSTextField *inLbl = makeLabel(inStr, [NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightRegular], NSColor.secondaryLabelColor);
-        NSTextField *outLbl = makeLabel(outStr, [NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightRegular], NSColor.secondaryLabelColor);
-        NSView *subSp = [[NSView alloc] init];
-        [subSp setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
-        [sub addArrangedSubview:inLbl];
-        [sub addArrangedSubview:subSp];
-        [sub addArrangedSubview:outLbl];
+        [grid addArrangedSubview:makeStatCell(@"IN", [TokenFormatting compactCount:m.inputTokens])];
+        [grid addArrangedSubview:makeStatCell(@"OUT", [TokenFormatting compactCount:m.outputTokens])];
+        if (m.thinkingTokens > 0) {
+            [grid addArrangedSubview:makeStatCell(@"THINK", [TokenFormatting compactCount:m.thinkingTokens])];
+        }
+        [grid addArrangedSubview:makeStatCell(@"CACHE", cacheVal)];
 
+        NSView *sep = makeHairline();
         [vstack addArrangedSubview:top];
-        [vstack addArrangedSubview:sub];
+        [vstack addArrangedSubview:sep];
+        [vstack addArrangedSubview:grid];
         [top.widthAnchor constraintEqualToAnchor:vstack.widthAnchor].active = YES;
-        [sub.widthAnchor constraintEqualToAnchor:vstack.widthAnchor].active = YES;
+        [sep.widthAnchor constraintEqualToAnchor:vstack.widthAnchor].active = YES;
+        [grid.widthAnchor constraintEqualToAnchor:vstack.widthAnchor].active = YES;
 
         NSView *card = makeCardBox(vstack);
-        [self.contentStack addArrangedSubview:card];
-        [card.widthAnchor constraintEqualToAnchor:self.contentStack.widthAnchor].active = YES;
+        [targetStack addArrangedSubview:card];
+        [card.widthAnchor constraintEqualToAnchor:targetStack.widthAnchor].active = YES;
     }
 }
 

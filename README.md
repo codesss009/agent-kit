@@ -10,6 +10,12 @@ Every agent in this repository is self-contained under [`agents/`](agents/), shi
 | :--- | :--- | :--- | :--- | :--- |
 | **`music-agent`** | Classifies Apple Music favourites into canonical subgenres using web evidence, caches lookups in SQLite, and syncs `Grouping` tags & top-level playlists. | macOS + Music.app (Python 3.10+, zero pip deps) | Additive-only playlists, `--dry-run`, `backup_grouping.json`, `PreToolUse` `.delete` hook | [`agents/music-agent/`](agents/music-agent/README.md) |
 
+## Utilities
+
+| Utility | What It Does | Platform | How It Runs | Docs |
+| :--- | :--- | :--- | :--- | :--- |
+| **`token-bar`** | macOS menu bar widget showing daily per-model input/cache/output/thinking tokens, cache hit ratio, cost, and Antigravity 5h/weekly remaining limits across Antigravity (`agy`) & OpenCode. | macOS 14+ (Objective-C / Cocoa, zero external deps) | Pure compiled native accessory app (`LSUIElement`), read-only SQLite + `agy usage --json`, 0 LLM tokens | [`utilities/token-bar/`](utilities/token-bar/README.md) |
+
 ## Architecture Pattern
 
 ```text

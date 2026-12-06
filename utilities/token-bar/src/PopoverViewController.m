@@ -1,5 +1,15 @@
 #import "PopoverViewController.h"
 
+static NSColor *tokenBarGreen(void) {
+    return [NSColor colorWithName:@"TokenBarGreen" dynamicProvider:^NSColor *(NSAppearance *appearance) {
+        NSAppearanceName best = [appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameDarkAqua, NSAppearanceNameAqua]];
+        if ([best isEqualToString:NSAppearanceNameDarkAqua]) {
+            return [NSColor colorWithSRGBRed:0.11 green:0.62 blue:0.32 alpha:1.0];
+        }
+        return [NSColor colorWithSRGBRed:0.05 green:0.48 blue:0.22 alpha:1.0];
+    }];
+}
+
 @interface QuotaProgressBar : NSView
 @property (nonatomic, assign) double fraction;
 @property (nonatomic, strong) NSColor *barColor;
@@ -19,7 +29,7 @@
         CGFloat fillWidth = MAX(bounds.size.height, bounds.size.width * clamped);
         NSRect fillRect = NSMakeRect(0, 0, MIN(bounds.size.width, fillWidth), bounds.size.height);
         NSBezierPath *fg = [NSBezierPath bezierPathWithRoundedRect:fillRect xRadius:radius yRadius:radius];
-        [(self.barColor ?: NSColor.systemGreenColor) setFill];
+        [(self.barColor ?: tokenBarGreen()) setFill];
         [fg fill];
     }
 }
@@ -63,7 +73,6 @@
 @property (nonatomic, strong) NSStackView *contentStack;
 @property (nonatomic, strong) NSScrollView *scrollView;
 @property (nonatomic, strong) NSLayoutConstraint *scrollHeightConstraint;
-@property (nonatomic, strong) NSTextField *statusDotLabel;
 @property (nonatomic, strong) NSTextField *updatedLabel;
 @property (nonatomic, strong) NSButton *refreshButton;
 @property (nonatomic, strong) NSPopUpButton *stylePopup;
@@ -170,7 +179,6 @@ static NSView *makeStatCell(NSString *labelText, NSString *valueText) {
     iconView.contentTintColor = NSColor.secondaryLabelColor;
 
     NSTextField *title = makeTrackedLabel(@"TOKENBAR", monoFont(11.5, NSFontWeightSemibold), NSColor.labelColor, 0.8);
-    self.statusDotLabel = makeLabel(@"●", [NSFont systemFontOfSize:7.0], NSColor.systemGreenColor);
     self.updatedLabel = makeLabel(@"", monoFont(9.5, NSFontWeightRegular), NSColor.tertiaryLabelColor);
 
     NSImage *refreshIcon = [NSImage imageWithSystemSymbolName:@"arrow.clockwise" accessibilityDescription:@"Refresh"];
@@ -185,7 +193,6 @@ static NSView *makeStatCell(NSString *labelText, NSString *valueText) {
     [spacer setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
     [header addArrangedSubview:iconView];
     [header addArrangedSubview:title];
-    [header addArrangedSubview:self.statusDotLabel];
     [header addArrangedSubview:spacer];
     [header addArrangedSubview:self.updatedLabel];
     [header addArrangedSubview:self.refreshButton];
@@ -304,7 +311,6 @@ static NSView *makeStatCell(NSString *labelText, NSString *valueText) {
 
     [self.stylePopup selectItemAtIndex:labelStyle];
     self.refreshButton.enabled = !isRefreshing;
-    self.statusDotLabel.textColor = isRefreshing ? NSColor.systemOrangeColor : NSColor.systemGreenColor;
 
     if (snapshot.lastLocalRefresh) {
         static NSDateFormatter *timeFmt = nil;
@@ -327,12 +333,12 @@ static NSView *makeStatCell(NSString *labelText, NSString *valueText) {
     [self addAntigravitySection:snapshot];
     [self addOpenCodeSection:snapshot];
 
-    [self.contentStack layoutSubtreeIfNeeded];
-    CGFloat contentHeight = self.contentStack.fittingSize.height;
-    self.scrollHeightConstraint.constant = MAX(50.0, MIN(contentHeight + 1.0, 400.0));
+    [self.scrollView.documentView layoutSubtreeIfNeeded];
+    CGFloat contentHeight = ceil(self.scrollView.documentView.fittingSize.height);
+    self.scrollHeightConstraint.constant = MAX(1.0, MIN(contentHeight, 400.0));
     [self.scrollView.documentView scrollPoint:NSZeroPoint];
     [self.view layoutSubtreeIfNeeded];
-    self.preferredContentSize = NSMakeSize(kPopoverWidth, self.view.fittingSize.height);
+    self.preferredContentSize = NSMakeSize(kPopoverWidth, ceil(self.view.fittingSize.height));
 }
 
 - (NSStackView *)makeSectionContainer {
@@ -384,7 +390,7 @@ static NSView *makeStatCell(NSString *labelText, NSString *valueText) {
                 NSString *title = [b.window isEqualToString:@"5h"] ? @"5H WINDOW" : @"WEEKLY";
                 NSTextField *nameLbl = makeTrackedLabel(title, monoFont(9.5, NSFontWeightSemibold), NSColor.secondaryLabelColor, 0.6);
 
-                NSColor *tint = NSColor.systemGreenColor;
+                NSColor *tint = tokenBarGreen();
                 if (b.remainingFraction <= 0.2) tint = NSColor.systemRedColor;
                 else if (b.remainingFraction <= 0.5) tint = NSColor.systemOrangeColor;
 
@@ -441,22 +447,28 @@ static NSView *makeStatCell(NSString *labelText, NSString *valueText) {
 
 - (void)addOpenCodeSection:(UsageSnapshot *)snapshot {
     NSStackView *section = [self makeSectionContainer];
-    [section addArrangedSubview:[self makeSectionHeader:@"OPENCODE"
-                                             rightTitle:[NSString stringWithFormat:@"Today %@", [TokenFormatting compactCount:snapshot.totalOpenCodeTokensToday]]]];
+    if (snapshot.opencodeModels.count == 0 && snapshot.opencodeError.length == 0) {
+        NSString *rightText = snapshot.lastLocalRefresh ? @"No usage today" : @"Scanning…";
+        [section addArrangedSubview:[self makeSectionHeader:@"OPENCODE" rightTitle:rightText]];
+    } else {
+        [section addArrangedSubview:[self makeSectionHeader:@"OPENCODE"
+                                                 rightTitle:[NSString stringWithFormat:@"Today %@", [TokenFormatting compactCount:snapshot.totalOpenCodeTokensToday]]]];
 
-    if (snapshot.opencodeError.length > 0) {
-        NSTextField *err = makeLabel([NSString stringWithFormat:@"DB error: %@", snapshot.opencodeError],
-                                     monoFont(10.0, NSFontWeightRegular),
-                                     NSColor.systemRedColor);
-        [section addArrangedSubview:err];
+        if (snapshot.opencodeError.length > 0) {
+            NSTextField *err = makeLabel([NSString stringWithFormat:@"DB error: %@", snapshot.opencodeError],
+                                         monoFont(10.0, NSFontWeightRegular),
+                                         NSColor.systemRedColor);
+            [section addArrangedSubview:err];
+        }
+
+        if (snapshot.opencodeModels.count > 0) {
+            [self addModelRows:snapshot.opencodeModels
+                     emptyText:@""
+                      showCost:YES
+                      dotColor:NSColor.systemTealColor
+                       toStack:section];
+        }
     }
-
-    NSString *ocEmpty = snapshot.lastLocalRefresh ? @"No OpenCode usage recorded today" : @"Scanning OpenCode DB…";
-    [self addModelRows:snapshot.opencodeModels
-             emptyText:ocEmpty
-              showCost:YES
-              dotColor:NSColor.systemTealColor
-               toStack:section];
 
     [self.contentStack addArrangedSubview:section];
     [section.widthAnchor constraintEqualToAnchor:self.contentStack.widthAnchor].active = YES;

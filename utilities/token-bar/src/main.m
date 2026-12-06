@@ -164,6 +164,9 @@
     [self.popoverVC updateWithSnapshot:self.snapshot
                             labelStyle:self.labelStyle
                           isRefreshing:(self.isRefreshingLocal || self.isRefreshingQuota)];
+    if (self.popover.isShown && self.popoverVC.preferredContentSize.height > 0) {
+        self.popover.contentSize = self.popoverVC.preferredContentSize;
+    }
 }
 
 @end
